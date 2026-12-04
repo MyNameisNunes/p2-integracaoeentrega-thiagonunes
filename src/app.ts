@@ -3,7 +3,7 @@ import type { ClienteRepository, NovoCliente } from "./domain/cliente.js";
 
 // Confere formato ISO e existência real da data informada.
 const dataValida = (valor: string): boolean => {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(valor)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
   const data = new Date(`${valor}T00:00:00.000Z`);
   return !Number.isNaN(data.getTime()) && data.toISOString().slice(0, 10) === valor;
 };
@@ -45,7 +45,7 @@ export const criarAplicacao = (repositorio: ClienteRepository): FastifyPluginAsy
     if (typeof nome !== "string" || nome.trim().length < 2) {
       return reply.code(400).send({ erro: "Nome deve possuir ao menos 2 caracteres." });
     }
-    if (typeof cpf !== "string" || !/^\\d{11}$/.test(cpf)) {
+    if (typeof cpf !== "string" || !/^\d{11}$/.test(cpf)) {
       return reply.code(400).send({ erro: "CPF deve conter exatamente 11 dígitos numéricos." });
     }
     if (typeof data_de_nascimento !== "string" || !dataValida(data_de_nascimento)) {
