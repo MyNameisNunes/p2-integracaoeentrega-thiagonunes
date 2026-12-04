@@ -39,8 +39,23 @@ export const criarAplicacao = (repositorio: ClienteRepository): FastifyPluginAsy
       });
     }
   });
+//
+//
+//Inserir nova rota
 
+  // Disponibiliza informações básicas sobre a aplicação.
+  app.get("/sobre", async () => {
 
+    // Retorna informações institucionais da aplicação.
+    return {
+      aplicacao: "Cadastro de Clientes",
+      disciplina: "Integracao e Entrega Continua",
+      versao: "1.0.1"
+    };
+  });
+
+//
+//
   // Retorna todos os clientes cadastrados.
   app.get("/clientes", async () => repositorio.listar());
 
