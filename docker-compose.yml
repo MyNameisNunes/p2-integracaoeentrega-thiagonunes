@@ -9,7 +9,7 @@ services:
       MYSQL_PASSWORD: app_dev_password
       MYSQL_ROOT_PASSWORD: root_dev_password
     ports:
-      - "3306:3306"
+      - "3307:3306"
     volumes:
       - mysql_data:/var/lib/mysql
       - ./database/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
