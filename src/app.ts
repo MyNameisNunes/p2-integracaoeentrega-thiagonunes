@@ -10,16 +10,36 @@ const dataValida = (valor: string): boolean => {
 
 // Registra as rotas HTTP e recebe o repositório por injeção de dependência.
 export const criarAplicacao = (repositorio: ClienteRepository): FastifyPluginAsync => async (app) => {
+  
   // Verifica se a API consegue consultar o banco de dados.
   app.get("/health", async (request, reply) => {
+    // Evita aviso de variável não utilizada.
     void request;
+
     try {
+      // Executa uma consulta ao banco por meio do repositório.
       await repositorio.listar();
-      return { status: "ok", database: "connected" };
-    } catch {
-      return reply.code(503).send({ status: "error", database: "unavailable" });
+
+      // Retorna sucesso quando a consulta funciona.
+      return {
+        status: "ok",
+        database: "connected"
+      };
+    } catch (erro: unknown) {
+      // Registra os detalhes da falha nos logs do Fastify.
+      app.log.error(
+        { err: erro },
+        "Falha ao consultar o banco de dados"
+      );
+
+      // Informa que o banco está indisponível.
+      return reply.code(503).send({
+        status: "error",
+        database: "unavailable"
+      });
     }
   });
+
 
   // Retorna todos os clientes cadastrados.
   app.get("/clientes", async () => repositorio.listar());
