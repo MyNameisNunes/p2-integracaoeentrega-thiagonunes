@@ -46,11 +46,13 @@ export const criarAplicacao = (repositorio: ClienteRepository): FastifyPluginAsy
   // Disponibiliza informações básicas sobre a aplicação.
   app.get("/sobre", async () => {
 
+    console.log("rota /sobre acessada");
     // Retorna informações institucionais da aplicação.
     return {
       aplicacao: "Cadastro de Clientes",
       disciplina: "Integracao e Entrega Continua",
-      versao: "1.0.1"
+      versao: "1.1.0",
+      pipeline: "GitHub Actions"
     };
   });
 
