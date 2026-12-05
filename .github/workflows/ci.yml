@@ -1,0 +1,185 @@
+name: CI/CD
+
+# Gatilho: push na main ou abertura/atualização de Pull Request para a main.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  # 1. Análise estática: estilo/qualidade (ESLint) e tipos (TypeScript).
+  lint:
+    name: Análise estática
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: ESLint
+        run: npm run lint
+      - name: Verificação de tipos
+        run: npm run typecheck
+
+  # 2. Testes unitários: rotas com repositório em memória, sem banco.
+  unit:
+    name: Testes unitários
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run test:unit
+
+  # 3. Build: compila o TypeScript e guarda o artefato para as próximas etapas.
+  build:
+    name: Build
+    needs: unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+
+  # 4. Testes de integração: API compilada + MySQL real.
+  integration:
+    name: Testes de integração
+    needs: build
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: cadastro_clientes
+          MYSQL_USER: app
+          MYSQL_PASSWORD: app_dev_password
+          MYSQL_ROOT_PASSWORD: root_dev_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -proot_dev_password"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_NAME: cadastro_clientes
+      DB_USER: app
+      DB_PASSWORD: app_dev_password
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Cria o esquema do banco
+        run: docker exec -i "${{ job.services.mysql.id }}" mysql -uroot -proot_dev_password < database/init.sql
+      - name: Inicia a API compilada
+        run: |
+          node dist/server.js > api.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3000/health; then exit 0; fi
+            sleep 2
+          done
+          cat api.log
+          exit 1
+      - run: npm run test:integration
+      - name: Logs da API
+        if: failure()
+        run: cat api.log
+
+  # 5. Imagem Docker: sempre constrói; só publica no GHCR (tag = SHA) em push na main.
+  docker:
+    name: Imagem Docker
+    needs: integration
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Define a referência da imagem
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/api:${GITHUB_SHA}" >> "$GITHUB_ENV"
+      - name: Constrói a imagem
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -t "$IMAGE" .
+      - name: Publica no GHCR
+        if: github.event_name == 'push'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # O GHCR pode negar a primeira publicação enquanto o pacote é criado; tenta de novo.
+          for tentativa in 1 2 3; do
+            if docker push "$IMAGE"; then break; fi
+            if [ "$tentativa" = 3 ]; then exit 1; fi
+            sleep 15
+          done
+          echo "Imagem publicada: \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # 6 e 7. Implantação simulada da imagem publicada e monitoramento por health check.
+  deploy:
+    name: Implantação simulada e Health Check
+    needs: docker
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Implantação simulada (imagem do GHCR + MySQL)
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}/api:${GITHUB_SHA}"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$IMAGE"
+          docker compose -p deploy up -d --wait db
+          docker run -d --name api --network deploy_default -p 3000:3000 \
+            -e DB_HOST=db -e DB_PORT=3306 -e DB_NAME=cadastro_clientes \
+            -e DB_USER=app -e DB_PASSWORD=app_dev_password \
+            -e DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true "$IMAGE"
+      - name: "Monitoramento: Health Check"
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3000/health; then
+              echo "Health check aprovado para ${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs api
+          exit 1
