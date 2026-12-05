@@ -50,7 +50,8 @@ export const criarAplicacao = (repositorio: ClienteRepository): FastifyPluginAsy
     return {
       aplicacao: "Cadastro de Clientes",
       disciplina: "Integracao e Entrega Continua",
-      versao: "1.0.1"
+      versao: "1.1.0",
+      pipeline: "GitHub Actions"
     };
   });
 
