@@ -29,6 +29,7 @@ services:
       DB_NAME: cadastro_clientes
       DB_USER: app
       DB_PASSWORD: app_dev_password
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
     ports:
       - "3000:3000"
     depends_on:
